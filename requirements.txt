@@ -1,0 +1,11 @@
+# Pinned for determinism. Full transitive tree, all permissive (verified from
+# each package's own metadata/LICENSE — same tree as table-tools/stats-tools):
+#   pandas          — BSD-3-Clause (owns parsing, dtype inference, quantiles,
+#                     grouping, and duplicate detection)
+#   numpy           — BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0
+#   python-dateutil — dual BSD-3-Clause / Apache-2.0 (pandas datetime parsing)
+#   six             — MIT (python-dateutil's only dependency)
+pandas==3.0.3
+numpy==2.5.1
+python-dateutil==2.9.0.post0
+six==1.17.0

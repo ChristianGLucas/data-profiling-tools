@@ -1,0 +1,121 @@
+name: christiangeorgelucas/data-profiling-tools
+version: 0.1.0
+language: python
+description: >-
+  Automated data-quality profiling for tabular data, wrapping pandas
+  (BSD-3-Clause). One-pass combined per-column profiles (type, nulls,
+  cardinality, distribution/quantiles, top values, outliers), schema
+  inference with suggested constraints, duplicate-row detection, IQR/z-score
+  anomaly detection, a pairwise correlation/association matrix, and
+  missing-value-pattern analysis. Reads CSV, TSV, or JSON records like
+  table-tools' Table envelope, so a table-tools output feeds straight in.
+  Distinct from table-tools (row/column transforms, not profiling reports)
+  and stats-tools (targeted hypothesis tests with p-values on named
+  samples, not a whole-table exploratory report) — this package covers the
+  combined one-pass data-quality profile neither provides. Pure
+  input-to-output, deterministic, stateless — no filesystem, network, or
+  secrets; structured errors, never a crash.
+license: MIT
+author: Christian George Lucas
+tags:
+  - data-quality
+  - data-profiling
+  - pandas
+  - schema-inference
+  - outlier-detection
+  - duplicate-detection
+  - cardinality
+  - missing-data
+nodes:
+    - name: ProfileTable
+      description: >-
+        A full one-pass per-column profiling report: dtype and inferred
+        semantic type, null count/rate, distinct-value count and cardinality
+        ratio, top values, and — for numeric columns — quantile summary
+        (min/q1/median/q3/max/mean/std) plus an IQR- or z-score-based outlier
+        count. Also reports table-level duplicate-row and complete-row
+        counts. This is the combined report that would otherwise take
+        several separate calls (type inference + nulls + cardinality +
+        distribution + outliers) — the package's primary distinct value over
+        table-tools' Describe (dtype/count/nunique/min/max/mean/std only, no
+        inferred type, quantiles, top values, or outliers).
+      input: ProfileTableInput
+      output: ProfileReport
+    - name: InferSchema
+      description: >-
+        Infer each column's most specific semantic type — integer, float,
+        boolean, datetime, categorical, or string — by attempting pandas'
+        own coercions (pd.to_numeric, pd.to_datetime) over every non-null
+        value, independent of whatever dtype a CSV/JSON parser guessed on
+        read. Reports nullability and suggested constraints per column
+        (numeric/datetime min-max, or the allowed-value set for a
+        categorical column with few distinct values) — useful for
+        generating a validation schema or a coercion plan for a downstream
+        table-tools pipeline.
+      input: InferSchemaInput
+      output: SchemaReport
+    - name: ColumnProfile
+      description: >-
+        A single column's deep statistical profile: dtype, inferred type,
+        null count/rate, distinct count and cardinality ratio, the top-N
+        most frequent values, and — for a numeric column — the full
+        quantile summary and an IQR- or z-score-based outlier count. The
+        single-column counterpart to ProfileTable, for callers who only
+        need one column examined in depth.
+      input: ColumnProfileInput
+      output: ColumnProfileReport
+    - name: DetectDuplicates
+      description: >-
+        Reports on duplicate rows without removing them: total rows that
+        belong to any duplicate group, the number of distinct duplicate
+        groups (over an optional column subset, or the whole row), and up
+        to max_examples example groups with their row indices and repeat
+        counts. Complements, and is distinct from, table-tools' Deduplicate
+        node, which filters duplicates out and returns a Table rather than
+        reporting on them.
+      input: DetectDuplicatesInput
+      output: DuplicatesReport
+    - name: DetectAnomalies
+      description: >-
+        Flags statistical outliers in one or more numeric columns using the
+        IQR method (values outside [Q1 - k*IQR, Q3 + k*IQR], k defaulting
+        to 1.5) or the z-score method (|value - mean| / std over a
+        threshold defaulting to 3.0). Reports the bounds/threshold used, an
+        outlier count, and the 0-based row indices of the outliers, per
+        column.
+      input: DetectAnomaliesInput
+      output: AnomaliesReport
+    - name: CorrelationMatrix
+      description: >-
+        A pairwise association matrix across chosen (or all applicable)
+        columns for exploratory profiling — Pearson or Spearman correlation
+        between numeric columns, or bias-corrected Cramer's V between
+        categorical columns, with method="auto" picking per pair and
+        listing any mixed-type pair it skips. Reports coefficients only, no
+        significance testing — for a hypothesis test with a p-value on one
+        named pair, use stats-tools' PearsonCorrelationTest /
+        SpearmanCorrelationTest / KendallTau instead.
+      input: CorrelationMatrixInput
+      output: CorrelationMatrixReport
+    - name: MissingValuePatterns
+      description: >-
+        Analyzes how missing values are distributed and co-occur across
+        columns: a per-column null count/rate, the count of fully-complete
+        rows, and the most common missingness patterns (which combination
+        of columns is null together, and how many rows share it) — useful
+        for spotting whether nulls in one column predict nulls in another,
+        beyond a simple per-column null count.
+      input: MissingValuePatternsInput
+      output: MissingPatternsReport
+    - name: CardinalityReport
+      description: >-
+        A table-wide distinct-value report: for every column, the distinct
+        count, the cardinality ratio (distinct / non-null count), whether
+        it looks like a likely identifier/free-text column
+        (high-cardinality, above a configurable ratio threshold) or a
+        constant column (at most one distinct value), and its top-N most
+        frequent values. Deeper than table-tools' Describe (nunique only,
+        no ratio/flags/top-values) and table-scoped rather than
+        single-column, unlike ColumnProfile.
+      input: CardinalityReportInput
+      output: CardinalityStats

@@ -1,0 +1,322 @@
+// This file defines the data contracts (messages) for your Axiom package.
+// Every node's --input and --output refers to a message defined here.
+//
+// Run `axiom create message <Name>` to scaffold a new message below.
+// Run `axiom generate` to compile these definitions into language bindings in gen/.
+//
+// DOCUMENTATION
+//   Comments written directly above a message or field declaration are extracted
+//   automatically at publish time and shown in the Axiom registry as documentation.
+//   Write your descriptions there — no separate doc files needed.
+//
+//   Leading comment  (no blank line before the declaration) → registry description ✓
+//   Detached comment (blank line before the declaration)    → ignored by registry  ✗
+//
+// This file is yours to edit. Axiom only appends new message blocks — it never
+// overwrites or removes content you have written.
+
+syntax = "proto3";
+
+package christiangeorgelucas.data_profiling_tools;
+
+// Data contracts for christiangeorgelucas/data-profiling-tools.
+//
+// Every node consumes a table the same way table-tools does — a `csv` field
+// plus a `format` selector ("csv" default, "tsv", or "json" array-of-records)
+// — so a table-tools `Table.csv` output feeds directly into any node here.
+// Every node emits a report: table shape fields (where meaningful) plus a
+// `json` field holding the actual profiling payload (structured, deterministic,
+// json.dumps(..., sort_keys=True)), matching the precedent table-tools' own
+// Describe/TableSummary set. This package computes one-pass combined column
+// profiles, schema inference, duplicate detection, outlier detection, a
+// correlation/association matrix, missingness patterns, and cardinality
+// reports — it does not transform or reshape tables (table-tools' job) and
+// does not run inferential hypothesis tests with significance (stats-tools'
+// job); CorrelationMatrix here reports coefficients only, for exploratory
+// profiling, not p-values.
+
+// A structured, deterministic failure. Every output message carries one; it
+// is unset (empty code) on success. Nodes never raise or crash on bad input —
+// they return this instead. Codes: INVALID_INPUT (empty/unparseable table),
+// INVALID_ARGUMENT (a bad operation parameter), UNKNOWN_COLUMN (a named
+// column is absent), PARSE_ERROR (the text could not be parsed as the given
+// format), COMPUTE_ERROR (the operation was invalid for the data).
+message Error {
+  // Stable machine-readable code (see message-level doc for the set).
+  string code = 1;
+  // Human-readable detail naming exactly what was rejected and why.
+  string message = 2;
+}
+
+// Input to ProfileTable: a full one-pass per-column profiling report.
+message ProfileTableInput {
+  // The input table.
+  string csv = 1;
+  // Input format: "csv" (default), "tsv", or "json".
+  string format = 2;
+  // How many most-frequent values to report per column. <= 0 defaults to 10.
+  int64 top_n = 3;
+  // Outlier detection method for numeric columns: "iqr" (default) or "zscore".
+  string outlier_method = 4;
+  // Ratio of nunique/count above which a column is flagged high-cardinality.
+  // <= 0 or > 1 defaults to 0.9.
+  double high_cardinality_threshold = 5;
+}
+
+// Output of ProfileTable: shape plus a per-column combined profile.
+message ProfileReport {
+  // Number of data rows.
+  int64 num_rows = 1;
+  // Number of columns.
+  int64 num_cols = 2;
+  // Column names, in order.
+  repeated string columns = 3;
+  // A JSON object keyed by column name. Every column reports: dtype,
+  // inferred_type (integer/float/boolean/datetime/string/categorical),
+  // count, null_count, null_pct, nunique, cardinality_ratio,
+  // is_high_cardinality, is_constant, top_values (list of
+  // {value, count}); numeric columns additionally report min, max, mean,
+  // std, q1, median, q3, outlier_count, outlier_method. Also includes a
+  // top-level "_table" key with duplicate_row_count and complete_row_count
+  // (rows with no nulls in any column).
+  string json = 4;
+  // Set on failure; empty code means success.
+  Error error = 5;
+}
+
+// Input to InferSchema: infer per-column types, nullability, and suggested
+// constraints from raw (string/mixed) values — independent of whatever dtype
+// a CSV/JSON parser guessed on read.
+message InferSchemaInput {
+  // The input table.
+  string csv = 1;
+  // Input format: "csv" (default), "tsv", or "json".
+  string format = 2;
+  // A column with at most this many distinct non-null values (and more than
+  // one row) is additionally suggested as "categorical". <= 0 defaults to 20.
+  int64 categorical_max_unique = 3;
+}
+
+// Output of InferSchema: shape plus a per-column inferred schema.
+message SchemaReport {
+  // Number of data rows.
+  int64 num_rows = 1;
+  // Number of columns.
+  int64 num_cols = 2;
+  // Column names, in order.
+  repeated string columns = 3;
+  // A JSON object keyed by column name: inferred_type ("integer", "float",
+  // "boolean", "datetime", "string", or "categorical" — the most specific
+  // type every non-null value coerces to, via pandas' own parsers
+  // (pd.to_numeric/pd.to_datetime), falling back to "string"), nullable
+  // (whether any value is missing), suggested_constraints (an object: for
+  // integer/float, {min, max}; for datetime, {min, max} as ISO 8601; for
+  // categorical, {allowed_values: [...]}; empty object otherwise).
+  string json = 4;
+  // Set on failure; empty code means success.
+  Error error = 5;
+}
+
+// Input to ColumnProfile: a single column's deep profile.
+message ColumnProfileInput {
+  // The input table.
+  string csv = 1;
+  // Input format: "csv" (default), "tsv", or "json".
+  string format = 2;
+  // The column to profile. Required.
+  string column = 3;
+  // How many most-frequent values to report. <= 0 defaults to 10.
+  int64 top_n = 4;
+  // Outlier detection method for a numeric column: "iqr" (default) or
+  // "zscore".
+  string outlier_method = 5;
+  // Outlier threshold: for "iqr", the IQR multiplier (<= 0 defaults to 1.5);
+  // for "zscore", the z-score cutoff (<= 0 defaults to 3.0).
+  double threshold = 6;
+}
+
+// Output of ColumnProfile: one column's deep statistical profile.
+message ColumnProfileReport {
+  // The profiled column's name.
+  string column = 1;
+  // Pandas dtype string as parsed.
+  string dtype = 2;
+  // Most specific inferred type (see SchemaReport.json for the taxonomy).
+  string inferred_type = 3;
+  // Non-null value count.
+  int64 count = 4;
+  // Null (missing) value count.
+  int64 null_count = 5;
+  // null_count / (count + null_count), or 0 if the column is empty.
+  double null_pct = 6;
+  // Number of distinct non-null values.
+  int64 nunique = 7;
+  // nunique / count, or 0 if count is 0.
+  double cardinality_ratio = 8;
+  // Numeric-only summary statistics; zero when the column is not numeric.
+  double min = 9;
+  double max = 10;
+  double mean = 11;
+  double std = 12;
+  double q1 = 13;
+  double median = 14;
+  double q3 = 15;
+  // Count of values flagged as outliers by outlier_method (numeric only).
+  int64 outlier_count = 16;
+  // The outlier method actually used ("iqr" or "zscore"), empty if the
+  // column is not numeric.
+  string outlier_method = 17;
+  // A JSON array of the top_n most frequent values:
+  // [{"value": "...", "count": N}, ...], most frequent first.
+  string top_values_json = 18;
+  // Set on failure; empty code means success.
+  Error error = 19;
+}
+
+// Input to DetectDuplicates: find duplicate rows (a report, not a filter —
+// table-tools' Deduplicate node removes rows; this reports on them).
+message DetectDuplicatesInput {
+  // The input table.
+  string csv = 1;
+  // Input format: "csv" (default), "tsv", or "json".
+  string format = 2;
+  // Columns that define a duplicate. Empty means an entire row must match.
+  repeated string subset = 3;
+  // Maximum number of example duplicate groups to include in the report.
+  // <= 0 defaults to 20.
+  int64 max_examples = 4;
+}
+
+// Output of DetectDuplicates: duplicate-row statistics and example groups.
+message DuplicatesReport {
+  // Total input rows.
+  int64 num_rows = 1;
+  // Rows that are part of any duplicate group (every occurrence including
+  // the first).
+  int64 duplicate_row_count = 2;
+  // Number of distinct duplicate groups (each group has 2+ identical rows
+  // over `subset`).
+  int64 duplicate_group_count = 3;
+  // A JSON array of up to max_examples groups, largest first:
+  // [{"key": {...column: value...}, "row_indices": [...], "count": N}, ...].
+  // row_indices are 0-based positions in the input table (header excluded).
+  string json = 4;
+  // Set on failure; empty code means success.
+  Error error = 5;
+}
+
+// Input to DetectAnomalies: flag statistical outliers in numeric columns.
+message DetectAnomaliesInput {
+  // The input table.
+  string csv = 1;
+  // Input format: "csv" (default), "tsv", or "json".
+  string format = 2;
+  // Numeric columns to check. Empty means every numeric column.
+  repeated string columns = 3;
+  // "iqr" (default): outside [Q1 - threshold*IQR, Q3 + threshold*IQR]
+  // (threshold <= 0 defaults to 1.5). "zscore": |value - mean| / std >
+  // threshold (threshold <= 0 defaults to 3.0).
+  string method = 4;
+  double threshold = 5;
+}
+
+// Output of DetectAnomalies: per-column outlier report.
+message AnomaliesReport {
+  // Total input rows.
+  int64 num_rows = 1;
+  // A JSON object keyed by column name: {method, threshold, bounds (for iqr:
+  // {lower, upper}; for zscore: {mean, std}), outlier_count, row_indices
+  // (0-based positions of outlier rows, capped for readability at the first
+  // 1000)}. Non-numeric or unknown columns are reported with an "error" key
+  // instead and are skipped, not fatal to the whole request.
+  string json = 2;
+  // Set on failure; empty code means success.
+  Error error = 3;
+}
+
+// Input to CorrelationMatrix: pairwise association between columns, for
+// exploratory profiling (coefficients only — no significance testing; use
+// stats-tools' PearsonCorrelationTest/SpearmanCorrelationTest/KendallTau for
+// a hypothesis test with a p-value on a specific pair).
+message CorrelationMatrixInput {
+  // The input table.
+  string csv = 1;
+  // Input format: "csv" (default), "tsv", or "json".
+  string format = 2;
+  // Columns to include. Empty means every numeric column (method="pearson"/
+  // "spearman") or every column (method="auto").
+  repeated string columns = 3;
+  // "pearson" (default, numeric columns only), "spearman" (numeric columns
+  // only, rank-based), "cramers_v" (categorical/string columns only,
+  // bias-corrected Cramer's V from a contingency table), or "auto" (numeric
+  // pairs get pearson, categorical pairs get cramers_v, mixed-type pairs are
+  // omitted from the matrix and listed in "skipped_pairs").
+  string method = 4;
+}
+
+// Output of CorrelationMatrix: a symmetric pairwise association matrix.
+message CorrelationMatrixReport {
+  // The columns actually included in the matrix, in row/column order.
+  repeated string columns = 1;
+  // A JSON object: {"method": "...", "matrix": [[1.0, 0.3, ...], ...] (a
+  // len(columns) x len(columns) row-major array, matrix[i][i] == 1.0),
+  // "skipped_pairs": [{"a": "...", "b": "...", "reason": "..."}]} for pairs
+  // excluded under method="auto" or for a degenerate (constant/empty) column
+  // whose coefficient is undefined (reported as null in the matrix).
+  string json = 2;
+  // Set on failure; empty code means success.
+  Error error = 3;
+}
+
+// Input to MissingValuePatterns: how nulls are distributed and co-occur
+// across columns.
+message MissingValuePatternsInput {
+  // The input table.
+  string csv = 1;
+  // Input format: "csv" (default), "tsv", or "json".
+  string format = 2;
+  // Maximum number of distinct missingness patterns to report. <= 0
+  // defaults to 20.
+  int64 max_patterns = 3;
+}
+
+// Output of MissingValuePatterns: per-column null rates plus co-occurrence.
+message MissingPatternsReport {
+  // Total input rows.
+  int64 num_rows = 1;
+  // Rows with zero nulls across every column.
+  int64 complete_row_count = 2;
+  // A JSON object: {"per_column": {col: {"null_count": N, "null_pct": F}},
+  // "patterns": [{"missing_columns": [...], "row_count": N}, ...] sorted by
+  // row_count descending, capped at max_patterns; a pattern with
+  // missing_columns=[] is the "complete rows" pattern}.
+  string json = 3;
+  // Set on failure; empty code means success.
+  Error error = 4;
+}
+
+// Input to CardinalityReport: distinct-value statistics for every column.
+message CardinalityReportInput {
+  // The input table.
+  string csv = 1;
+  // Input format: "csv" (default), "tsv", or "json".
+  string format = 2;
+  // How many most-frequent values to report per column. <= 0 defaults to
+  // 10.
+  int64 top_n = 3;
+  // Ratio of nunique/count above which a column is flagged high-cardinality
+  // (a likely identifier/free-text column). <= 0 or > 1 defaults to 0.9.
+  double high_cardinality_threshold = 4;
+}
+
+// Output of CardinalityReport: distinct-value profile for every column.
+message CardinalityStats {
+  // Total input rows.
+  int64 num_rows = 1;
+  // A JSON object keyed by column name: {"nunique": N, "cardinality_ratio":
+  // F, "is_high_cardinality": bool, "is_constant": bool (nunique <= 1 among
+  // non-null values), "top_values": [{"value": "...", "count": N}, ...]}.
+  string json = 2;
+  // Set on failure; empty code means success.
+  Error error = 3;
+}
